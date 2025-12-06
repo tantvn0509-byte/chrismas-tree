@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Christmas Tree - Full Effects</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  html,body { height:100%; margin:0; background:#000; overflow:hidden; }
+  #overlayText {
+    position: absolute;
+    top: 8%;
+    width: 100%;
+    text-align: center;
+    color: #fff;
+    font-family: "Times New Roman", serif;
+    font-size: clamp(20px, 3vw, 48px);
+    letter-spacing: 3px;
+    pointer-events: none;
+    text-shadow: 0 0 8px rgba(255,255,255,0.2);
+  }
+  #credit {
+    position: absolute; bottom: 12px; right: 12px; color: rgba(255,255,255,0.6);
+    font-size: 12px; font-family: Arial; pointer-events: none;
+  }
+  #muteBtn {
+    position: absolute; left: 12px; bottom: 12px; z-index: 5;
+    background: rgba(255,255,255,0.06); color: #fff; border: none; padding:8px 10px;
+    border-radius:6px; cursor:pointer;
+    font-family:Arial;
+  }
+</style>
+</head>
+<body>
+<div id="overlayText">Merry Christmas</div>
+<div id="credit">Made with Three.js — Full effects</div>
+<button id="muteBtn">Mute</button>
+
+<!-- Audio (loop) -->
+<audio id="bgm" loop preload="auto">
+  <source src="https://cdn.jsdelivr.net/gh/anars/blank-audio/1-second-of-silence.mp3" type="audio/mpeg">
+  <!-- You can replace above with a holiday mp3 URL that allows hotlinking -->
+</audio>
+
+<!-- THREE + examples from CDN -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/examples/js/controls/OrbitControls.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/examples/js/shaders/CopyShader.js"></script>
+
+<script>
+// ---------- basic scene ----------
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 5000);
+camera.position.set(0, 120, 700);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+// controls (for inspection; user can drag)
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.autoRotate = false;
+controls.enablePan = false;
+controls.minDistance = 200;
+controls.maxDistance = 2000;
+
+// ---------- bloom composer ----------
+const composer = new THREE.EffectComposer(renderer);
+const renderPass = new THREE.RenderPass(scene, camera);
+composer.addPass(renderPass);
+
+const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.6, 0.6, 0.1);
+bloomPass.threshold = 0.1;
+bloomPass.strength = 1.6; // glow strength
+bloomPass.radius = 0.9;
+composer.addPass(bloomPass);
+
+// ---------- starfield ----------
+function createStars(count=1800, size=1.8) {
+  const geom = new THREE.BufferGeometry();
+  const pos = new Float32Array(count*3);
+  for (let i=0;i<count;i++){
+    pos[3*i] = (Math.random()-0.5)*4000;
+    pos[3*i+1] = (Math.random()-0.5)*2000 + 200;
+    pos[3*i+2] = (Math.random()-0.5)*4000;
+  }
+  geom.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  const mat = new THREE.PointsMaterial({ color:0xffffff, size:size, sizeAttenuation: true, opacity:0.9, transparent:true });
+  const pts = new THREE.Points(geom, mat);
+  scene.add(pts);
+}
+createStars();
+
+// ---------- ground halo ----------
+const groundGeo = new THREE.PlaneGeometry(800, 800);
+const groundMat = new THREE.MeshBasicMaterial({ color:0x220022, transparent:true, opacity:0.4 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI/2;
+ground.position.y = -220;
+scene.add(ground);
+
+// glowing ring under tree
+const ringGeo = new THREE.RingGeometry(120, 320, 128);
+const ringMat = new THREE.MeshBasicMaterial({ color:0xff88ff, transparent:true, opacity:0.08, side: THREE.DoubleSide });
+const ring = new THREE.Mesh(ringGeo, ringMat);
+ring.rotation.x = -Math.PI/2;
+ring.position.y = -210;
+scene.add(ring);
+
+// ---------- tree particles (many points in spiral) ----------
+const particleCount = 20000;
+const positions = new Float32Array(particleCount*3);
+const colors = new Float32Array(particleCount*3);
+const sizes = new Float32Array(particleCount);
+
+for (let i=0;i<particleCount;i++){
+  // distribute along a tapered cone (y goes from -200 to +220)
+  const t = Math.random(); // 0..1
+  const y = (t*420) - 210; // -210..+210
+  const radius = (1 - (t**1.2)) * (180 + Math.sin(t*10)*18);
+  const spiralTurns = 8 + t*18; // more turns at top
+  const angle = (t * spiralTurns * Math.PI * 2) + Math.random()*0.5;
+
+  const x = Math.cos(angle) * (radius + (Math.random()-0.5)*8);
+  const z = Math.sin(angle) * (radius + (Math.random()-0.5)*8);
+
+  positions[3*i] = x;
+  positions[3*i+1] = y;
+  positions[3*i+2] = z;
+
+  // color gradient pink -> white -> gold
+  const c = new THREE.Color();
+  if (t < 0.35) c.setHSL(0.9, 0.8, 0.55 + Math.random()*0.15); // pinks
+  else if (t < 0.8) c.setHSL(0.95, 0.6, 0.85 + Math.random()*0.1); // pale pink/white
+  else c.setHSL(0.12, 0.9, 0.9 + Math.random()*0.05); // warm top
+  colors[3*i] = c.r; colors[3*i+1] = c.g; colors[3*i+2] = c.b;
+
+  sizes[i] = 2 + Math.random()*3;
+}
+
+const treeGeom = new THREE.BufferGeometry();
+treeGeom.setAttribute('position', new THREE.BufferAttribute(positions,3));
+treeGeom.setAttribute('color', new THREE.BufferAttribute(colors,3));
+treeGeom.setAttribute('size', new THREE.BufferAttribute(sizes,1));
+
+// custom shader material for particles with size attenuation & color
+const vertexShader = `
+attribute float size;
+varying vec3 vColor;
+void main(){
+  vColor = color;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = size * (300.0 / -mvPosition.z);
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+const fragmentShader = `
+varying vec3 vColor;
+void main(){
+  // soft round point
+  float d = length(gl_PointCoord - vec2(0.5));
+  float alpha = smoothstep(0.5, 0.18, d);
+  vec3 col = vColor;
+  // add a little inner sparkle
+  float spark = smoothstep(0.02, 0.0, d)*0.9;
+  gl_FragColor = vec4(col + spark, alpha);
+}
+`;
+
+const treeMat = new THREE.ShaderMaterial({
+  vertexShader, fragmentShader,
+  transparent: true,
+  depthWrite: false,
+  vertexColors: true,
+  blending: THREE.AdditiveBlending
+});
+
+const treePoints = new THREE.Points(treeGeom, treeMat);
+treePoints.position.y = -30;
+scene.add(treePoints);
+
+// ---------- moving sparkle particles (larger, orbiting) ----------
+const sparkleCount = 200;
+const sparkleGeom = new THREE.BufferGeometry();
+const sPos = new Float32Array(sparkleCount*3);
+const sSizes = new Float32Array(sparkleCount);
+for (let i=0;i<sparkleCount;i++){
+  sPos[3*i] = (Math.random()-0.5)*200;
+  sPos[3*i+1] = Math.random()*380 - 190;
+  sPos[3*i+2] = (Math.random()-0.5)*200;
+  sSizes[i] = 6 + Math.random()*6;
+}
+sparkleGeom.setAttribute('position', new THREE.BufferAttribute(sPos,3));
+sparkleGeom.setAttribute('size', new THREE.BufferAttribute(sSizes,1));
+const sparkleMat = new THREE.PointsMaterial({ color:0xffe0ff, size:8, transparent:true, opacity:0.95, blending:THREE.AdditiveBlending });
+const sparkPts = new THREE.Points(sparkleGeom, sparkleMat);
+scene.add(sparkPts);
+
+// ---------- snow particles ----------
+const snowCount = 1200;
+const snowGeom = new THREE.BufferGeometry();
+const snowPos = new Float32Array(snowCount*3);
+const snowVel = new Float32Array(snowCount*1);
+for (let i=0;i<snowCount;i++){
+  snowPos[3*i] = (Math.random()-0.5)*2200;
+  snowPos[3*i+1] = Math.random()*1600 - 400;
+  snowPos[3*i+2] = (Math.random()-0.5)*2000;
+  snowVel[i] = 0.4 + Math.random()*1.6;
+}
+snowGeom.setAttribute('position', new THREE.BufferAttribute(snowPos,3));
+const snowMat = new THREE.PointsMaterial({ color:0xffffff, size:3.0, transparent:true, opacity:0.9 });
+const snow = new THREE.Points(snowGeom, snowMat);
+scene.add(snow);
+
+// ---------- top heart sprite ----------
+const spriteMap = new THREE.TextureLoader().load('https://i.ibb.co/2dPqG3T/heart.png'); // small heart png hosted
+const spriteMat = new THREE.SpriteMaterial({ map: spriteMap, color: 0xffaadd, transparent:true, opacity:0.95, blending: THREE.AdditiveBlending });
+const heart = new THREE.Sprite(spriteMat);
+heart.scale.set(60,60,1);
+heart.position.set(0, 230, 0);
+scene.add(heart);
+
+// ---------- subtle point lights for color richness ----------
+const pinkLight = new THREE.PointLight(0xff88ff, 0.6, 800);
+pinkLight.position.set(-200, 120, 200);
+scene.add(pinkLight);
+const warmLight = new THREE.PointLight(0xffddaa, 0.25, 800);
+warmLight.position.set(200, 110, -150);
+scene.add(warmLight);
+
+// ---------- resize ----------
+window.addEventListener('resize', onResize);
+function onResize(){
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+}
+
+// ---------- animation ----------
+let tStart = Date.now();
+function animate(){
+  const t = (Date.now() - tStart) * 0.001;
+
+  // tree rotation + breathing
+  treePoints.rotation.y = 0.08 * Math.sin(t*0.6) + 0.002 * t;
+  treePoints.rotation.x = 0.02 * Math.sin(t*0.3);
+
+  // sparkles orbiting slowly around trunk
+  sparkPts.rotation.y += 0.002;
+  sparkPts.rotation.x = 0.02 * Math.sin(t*0.4);
+
+  // snow fall
+  const sPosAttr = snow.geometry.attributes.position.array;
+  for (let i=0;i<snowCount;i++){
+    sPosAttr[3*i+1] -= snowVel[i]*0.9;
+    sPosAttr[3*i] += Math.sin(t*0.2 + i)*0.2; // gentle drift
+    if (sPosAttr[3*i+1] < -500) sPosAttr[3*i+1] = 1200 + Math.random()*200;
+  }
+  snow.geometry.attributes.position.needsUpdate = true;
+
+  // heart pulse
+  heart.scale.set(60 + Math.sin(t*3.5)*6, 60 + Math.sin(t*3.5)*6, 1);
+
+  // gentle camera subtle movement
+  camera.position.x = Math.sin(t*0.12) * 40;
+  camera.position.y = 120 + Math.sin(t*0.06)*8;
+  camera.lookAt(0, 40, 0);
+
+  // render with bloom for glow
+  composer.render();
+  requestAnimationFrame(animate);
+}
+animate();
+
+// ---------- optional: subtle twinkle per particle (update color brightness) ----------
+const colorAttr = treeGeom.attributes.color;
+function twinkle(){
+  const cArr = colorAttr.array;
+  for (let i=0;i<particleCount;i+=8){
+    const idx = 3*i;
+    // boost a bit
+    cArr[idx] = Math.min(1.0, cArr[idx] + (Math.random()*0.02));
+    cArr[idx+1] = Math.min(1.0, cArr[idx+1] + (Math.random()*0.02));
+    cArr[idx+2] = Math.min(1.0, cArr[idx+2] + (Math.random()*0.02));
+  }
+  colorAttr.needsUpdate = true;
+  setTimeout(twinkle, 120);
+}
+twinkle();
+
+// ---------- audio controls ----------
+const bgm = document.getElementById('bgm');
+const muteBtn = document.getElementById('muteBtn');
+let muted = true;
+bgm.volume = 0.6;
+muteBtn.textContent = 'Play Music';
+muteBtn.onclick = ()=> {
+  if (muted){
+    bgm.play().catch(()=>{ /* browser may block until user interacts */ });
+    muted = false;
+    muteBtn.textContent = 'Mute';
+  } else {
+    bgm.pause();
+    muted = true;
+    muteBtn.textContent = 'Play Music';
+  }
+};
+
+// attempt autoplay (may be blocked)
+bgm.play().then(()=>{ muted = false; muteBtn.textContent='Mute'; }).catch(()=>{ /* blocked */ });
+
+// done
+</script>
+</body>
+</html>
